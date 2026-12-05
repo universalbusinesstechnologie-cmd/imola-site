@@ -3,6 +3,8 @@ const STATUTS_RES = ['en attente', 'confirmée', 'annulée'];
 const REGLAGES = ['nom', 'adresse', 'lien_maps', 'tel1', 'tel2', 'whatsapp', 'horaires', 'livraison', 'accueil_texte'];
 const TYPES_IMG = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_PHOTO = 700000; // caractères base64 (environ 500 Ko)
+// Site public hébergé sur Netlify : seules ces adresses peuvent appeler l'API
+const ORIGINES_SITE = ['https://imola-resto.vercel.app'];
 const MAX_ECHECS = 5;
 const BLOCAGE_MS = 15 * 60 * 1000;
 const SESSION_MS = 8 * 3600 * 1000;
@@ -41,6 +43,16 @@ const enTetes = {
   'x-content-type-options': 'nosniff',
   'x-robots-tag': 'noindex, nofollow',
   'cache-control': 'no-store',
+};
+const avecCors = (req, r) => {
+  const o = req.headers.get('origin') || '';
+  if (!ORIGINES_SITE.includes(o)) return r;
+  const h = new Headers(r.headers);
+  h.set('Access-Control-Allow-Origin', o);
+  h.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  h.set('Access-Control-Allow-Headers', 'Content-Type');
+  h.set('Vary', 'Origin');
+  return new Response(r.body, { status: r.status, headers: h });
 };
 const securise = (r) => {
   const h = new Headers(r.headers);
@@ -93,15 +105,22 @@ async function deconnexion(req, env) {
   return json({ ok: true }, 200, { 'set-cookie': 'imola_admin=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' });
 }
 
+const ADMIN_HTML = "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<title>Espace gérant · Imola</title>\n<style>\nbody{font-family:Inter,system-ui,sans-serif;margin:0;background:#FFF8EE;color:#1F2A37}\nheader{background:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border-bottom:3px solid #FF8A1F;position:sticky;top:0;z-index:5}\nh1{font-family:Georgia,serif;margin:0;font-size:20px;color:#C2410C}\nnav{display:flex;gap:8px;flex-wrap:wrap}\nmain{padding:18px;max-width:1100px;margin:auto}\nh2{font-size:18px;margin:6px 0 10px}\nh3{font-size:15px;margin:16px 0 8px;color:#C2410C}\n.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:20px}\n.k{background:#fff;border-radius:14px;padding:14px;box-shadow:0 4px 14px rgba(0,0,0,.06);font-size:14px}\n.k b{display:block;font-size:22px;color:#D9480F;margin-top:4px}\n.wrap{overflow-x:auto;margin-bottom:20px}\ntable{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;font-size:14px}\nth,td{padding:9px;text-align:left;border-bottom:1px solid #f3e7d6;vertical-align:top}\nth{background:#FFF1E6}\nselect,button,input,textarea{font:inherit;padding:9px 10px;border-radius:10px;border:2px solid #FF8A1F;background:#fff;color:#1F2A37}\ntextarea{width:100%;box-sizing:border-box;min-height:70px}\nbutton{background:#FF8A1F;font-weight:600;cursor:pointer}\nbutton.sec{background:#fff}\nbutton.danger{background:#fff;border-color:#b91c1c;color:#b91c1c}\nbutton:disabled{opacity:.5}\n.tab{background:#fff}\n.tab.on{background:#FF8A1F}\n.form{background:#fff;border-radius:16px;padding:16px;box-shadow:0 4px 14px rgba(0,0,0,.06);display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end}\n.form label{display:grid;gap:4px;font-size:13px;font-weight:600}\n.form .pleine{grid-column:1/-1}\n.actions{display:flex;gap:8px;flex-wrap:wrap}\n.apercu{width:120px;height:90px;object-fit:cover;border-radius:10px;background:#FFF1E6}\n.login{max-width:340px;margin:12vh auto;background:#fff;padding:24px;border-radius:18px;box-shadow:0 8px 24px rgba(0,0,0,.08)}\n.login input{width:100%;margin:10px 0;box-sizing:border-box}\n.err{color:#b91c1c;min-height:1.2em}\n.ok{color:#15803d;min-height:1.2em}\n[hidden]{display:none!important}\n</style>\n</head>\n<body>\n<header>\n  <h1>Espace gérant · Imola</h1>\n  <nav id=\"barre\" hidden>\n    <button class=\"tab on\" data-tab=\"suivi\">Suivi</button>\n    <button class=\"tab\" data-tab=\"carte\">Carte</button>\n    <button class=\"tab\" data-tab=\"galerie\">Galerie</button>\n    <button class=\"tab\" data-tab=\"infos\">Infos du site</button>\n    <button class=\"sec\" id=\"sortir\">Se déconnecter</button>\n  </nav>\n</header>\n<main>\n  <section id=\"connexion\" class=\"login\">\n    <h2 style=\"margin:0 0 6px\">Connexion</h2>\n    <p>Entrez le code d'accès. Après 5 essais erronés, l'accès est suspendu 15 minutes.</p>\n    <input id=\"code\" type=\"password\" placeholder=\"Code d'accès\" autocomplete=\"current-password\">\n    <button id=\"entrer\">Entrer</button>\n    <p id=\"msg\" class=\"err\"></p>\n  </section>\n\n  <!-- SUIVI -->\n  <section id=\"t-suivi\" data-section hidden>\n    <div class=\"cards\">\n      <div class=\"k\">Commandes aujourd'hui<b id=\"kCmd\">0</b></div>\n      <div class=\"k\">Chiffre (hors annulées)<b id=\"kCA\">0</b></div>\n      <div class=\"k\">Réservations<b id=\"kRes\">0</b></div>\n      <div class=\"k\">À traiter<b id=\"kNew\">0</b></div>\n    </div>\n    <h2>Commandes</h2>\n    <div class=\"wrap\"><table>\n      <thead><tr><th>Reçue (UTC)</th><th>Client</th><th>Service</th><th>Plats</th><th>Total</th><th>Statut</th></tr></thead>\n      <tbody id=\"cmds\"></tbody>\n    </table></div>\n    <h2>Réservations</h2>\n    <div class=\"wrap\"><table>\n      <thead><tr><th>Reçue (UTC)</th><th>Client</th><th>Pour le</th><th>Personnes</th><th>Demande</th><th>Statut</th></tr></thead>\n      <tbody id=\"resas\"></tbody>\n    </table></div>\n  </section>\n\n  <!-- CARTE -->\n  <section id=\"t-carte\" data-section hidden>\n    <h2>Carte</h2>\n    <p>Choisissez un plat dans la liste pour le modifier, ou créez-en un nouveau. Le numéro d'ordre détermine l'ordre d'affichage ; les plats de même catégorie se suivent.</p>\n    <div class=\"actions\" style=\"margin-bottom:12px\"><button id=\"nouveauPlat\" class=\"sec\">+ Nouveau plat</button></div>\n    <form class=\"form\" id=\"formPlat\">\n      <input type=\"hidden\" id=\"platId\">\n      <label>Catégorie<input id=\"platCat\" list=\"cats\" required placeholder=\"Ex. Pâtes\"></label>\n      <datalist id=\"cats\"></datalist>\n      <label>Nom du plat<input id=\"platNom\" required></label>\n      <label>Prix (FCFA)<input id=\"platPrix\" type=\"number\" min=\"0\" step=\"50\" required></label>\n      <label>Ordre d'affichage<input id=\"platOrdre\" type=\"number\" step=\"10\" value=\"0\"></label>\n      <label class=\"pleine\">Description<textarea id=\"platDesc\"></textarea></label>\n      <label><span>Afficher sur le site</span><select id=\"platVisible\"><option value=\"1\">Oui</option><option value=\"0\">Non (masqué)</option></select></label>\n      <label>Photo (facultatif)<input id=\"platPhoto\" type=\"file\" accept=\"image/*\"></label>\n      <div class=\"pleine actions\">\n        <button type=\"submit\">Enregistrer le plat</button>\n        <button type=\"button\" class=\"danger\" id=\"supprimerPlat\">Supprimer</button>\n        <span id=\"platMsg\" class=\"ok\"></span>\n      </div>\n    </form>\n    <div class=\"wrap\" style=\"margin-top:16px\"><table>\n      <thead><tr><th>Ordre</th><th>Catégorie</th><th>Plat</th><th>Prix</th><th>Photo</th><th>Visible</th><th></th></tr></thead>\n      <tbody id=\"listePlats\"></tbody>\n    </table></div>\n  </section>\n\n  <!-- GALERIE -->\n  <section id=\"t-galerie\" data-section hidden>\n    <h2>Galerie « En image »</h2>\n    <p>Ajoutez les photos du diaporama. Elles apparaissent une à une sur la page d'accueil, dans l'ordre indiqué.</p>\n    <form class=\"form\" id=\"formGal\">\n      <input type=\"hidden\" id=\"galId\">\n      <label>Légende<input id=\"galLeg\" required placeholder=\"Ex. Pizza garnie\"></label>\n      <label>Ordre<input id=\"galOrdre\" type=\"number\" step=\"10\" value=\"0\"></label>\n      <label>Photo<input id=\"galPhoto\" type=\"file\" accept=\"image/*\"></label>\n      <div class=\"actions\"><button type=\"submit\">Enregistrer</button><button type=\"button\" class=\"sec\" id=\"nouvelleGal\">Nouvelle photo</button><span id=\"galMsg\" class=\"ok\"></span></div>\n    </form>\n    <div class=\"wrap\" style=\"margin-top:16px\"><table>\n      <thead><tr><th>Ordre</th><th>Légende</th><th>Photo</th><th></th></tr></thead>\n      <tbody id=\"listeGal\"></tbody>\n    </table></div>\n  </section>\n\n  <!-- INFOS -->\n  <section id=\"t-infos\" data-section hidden>\n    <h2>Infos du site</h2>\n    <form class=\"form\" id=\"formInfos\">\n      <label>Nom du restaurant<input id=\"rNom\"></label>\n      <label>Adresse<input id=\"rAdresse\"></label>\n      <label>Lien Google Maps<input id=\"rMaps\" placeholder=\"https://www.google.com/maps/...\"></label>\n      <label>Téléphone 1<input id=\"rTel1\"></label>\n      <label>Téléphone 2<input id=\"rTel2\"></label>\n      <label>Numéro WhatsApp (sans +, ex. 221778288117)<input id=\"rWa\"></label>\n      <label>Horaires<input id=\"rHoraires\"></label>\n      <label>Zone de livraison<input id=\"rLivraison\"></label>\n      <label class=\"pleine\">Texte d'accueil<textarea id=\"rAccueil\"></textarea></label>\n      <div class=\"pleine actions\"><button type=\"submit\">Enregistrer les infos</button><span id=\"infosMsg\" class=\"ok\"></span></div>\n    </form>\n    <h3>Photos</h3>\n    <div class=\"form\">\n      <label>Logo (en-tête et accueil)<input id=\"fLogo\" type=\"file\" accept=\"image/*\"></label>\n      <div><img id=\"aLogo\" class=\"apercu\" alt=\"\" hidden><button class=\"sec danger\" id=\"retirerLogo\" hidden>Retirer le logo</button></div>\n      <label>Façade (section Infos)<input id=\"fFacade\" type=\"file\" accept=\"image/*\"></label>\n      <div><img id=\"aFacade\" class=\"apercu\" alt=\"\" hidden><button class=\"sec danger\" id=\"retirerFacade\" hidden>Retirer la façade</button></div>\n      <span id=\"photoMsg\" class=\"ok pleine\"></span>\n    </div>\n  </section>\n</main>\n<script src=\"/admin.js\" defer></script>\n</body>\n</html>\n";
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
-      if (url.pathname.startsWith('/api/')) return await api(req, env, url);
-      if (url.pathname === '/admin' || url.pathname === '/admin/') {
-        return securise(await env.ASSETS.fetch(new Request(new URL('/admin.html', url), req)));
+      if (url.pathname.startsWith('/api/')) {
+        if (req.method === 'OPTIONS') return avecCors(req, new Response(null, { status: 204 }));
+        return avecCors(req, await api(req, env, url));
       }
-      if (url.pathname.startsWith('/admin')) return securise(await env.ASSETS.fetch(req));
+      if (url.pathname === '/admin' || url.pathname === '/admin/') {
+        return securise(new Response(ADMIN_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+      }
+      if (url.pathname === '/admin.html') {
+        return Response.redirect(new URL('/admin', url).toString(), 301);
+      }
       return env.ASSETS.fetch(req);
     } catch (e) {
       return json({ ok: false, erreur: 'Erreur serveur' }, 500);
@@ -306,4 +325,4 @@ async function adminApi(req, env, p, m) {
   }
 
   return json({ ok: false, erreur: 'Introuvable' }, 404);
-}
+  }
