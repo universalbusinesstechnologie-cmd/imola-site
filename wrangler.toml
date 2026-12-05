@@ -4,7 +4,7 @@ compatibility_date = "2025-01-01"
 
 # Site statique (public/) servi par le Worker
 [assets]
-directory = "./public"
+directory = "./Public"
 binding = "ASSETS"
 
 # Base de données D1 (commandes et réservations)
