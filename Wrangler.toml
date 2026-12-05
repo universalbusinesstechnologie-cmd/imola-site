@@ -1,0 +1,14 @@
+name = "imola-resto"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+# Site statique (public/) servi par le Worker
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Base de données D1 (commandes et réservations)
+[[d1_databases]]
+binding = "DB"
+database_name = "imola"
+database_id = "REMPLACER_PAR_L_ID_RETOURNE_PAR_wrangler_d1_create"
