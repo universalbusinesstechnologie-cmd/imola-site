@@ -11,4 +11,4 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "imola"
-database_id = "REMPLACER_PAR_L_ID_RETOURNE_PAR_wrangler_d1_create"
+database_id = "2515c9c1-66f0-4e9c-af84-a0d25bd2ca85"
