@@ -54,6 +54,16 @@ const avecCors = (req, r) => {
   h.set('Vary', 'Origin');
   return new Response(r.body, { status: r.status, headers: h });
 };
+// En-têtes de sécurité du site public (pages et fichiers statiques)
+const enTetesPublic = (r) => {
+  const h = new Headers(r.headers);
+  h.set('strict-transport-security', 'max-age=31536000');
+  h.set('x-frame-options', 'DENY');
+  h.set('x-content-type-options', 'nosniff');
+  h.set('referrer-policy', 'strict-origin-when-cross-origin');
+  h.set('content-security-policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://wa.me; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://wa.me");
+  return new Response(r.body, { status: r.status, headers: h });
+};
 const securise = (r) => {
   const h = new Headers(r.headers);
   Object.entries(enTetes).forEach(([k, v]) => h.set(k, v));
@@ -121,7 +131,7 @@ export default {
       if (url.pathname === '/admin.html') {
         return Response.redirect(new URL('/admin', url).toString(), 301);
       }
-      return env.ASSETS.fetch(req);
+      return enTetesPublic(await env.ASSETS.fetch(req));
     } catch (e) {
       return json({ ok: false, erreur: 'Erreur serveur' }, 500);
     }
@@ -173,23 +183,32 @@ async function api(req, env, url) {
     return new Response(octets, { headers: { 'content-type': r.type, 'cache-control': 'public, max-age=3600' } });
   }
 
-  // Client : enregistrer une commande
+  // Client : enregistrer une commande (le total est recalculé par le serveur)
   if (p === '/api/commandes' && m === 'POST') {
     const b = await body(req);
     if (!b) return json({ ok: false, erreur: 'Requête invalide' }, 400);
     const mode = b.mode === 'retrait' ? 'retrait' : 'livraison';
     const nom = txt(b.nom, 100), tel = txt(b.tel, 30);
-    const total = Math.round(Number(b.total) || 0);
-    const lignes = (Array.isArray(b.lignes) ? b.lignes : []).slice(0, 40).map((l) => ({
-      n: txt(l.n, 120), q: Math.max(1, Math.round(Number(l.q) || 1)), p: Math.round(Number(l.p) || 0),
-    }));
+    const demandes = (Array.isArray(b.lignes) ? b.lignes : []).slice(0, 40);
+    if (!nom || !tel || !demandes.length) return json({ ok: false, erreur: 'Champs manquants' }, 400);
+    const lignes = [];
+    let total = 0;
+    for (const l of demandes) {
+      const nomPlat = txt(l && l.n, 120);
+      const q = Math.round(Number(l && l.q));
+      if (!nomPlat || !Number.isFinite(q) || q < 1 || q > 50) return json({ ok: false, erreur: 'Quantité invalide' }, 400);
+      const plat = await env.DB.prepare('SELECT nom, prix FROM plats WHERE nom = ? AND visible = 1').bind(nomPlat).first();
+      if (!plat) return json({ ok: false, erreur: 'Plat indisponible : ' + nomPlat }, 400);
+      lignes.push({ n: plat.nom, q, p: plat.prix });
+      total += plat.prix * q;
+    }
+    if (total <= 0) return json({ ok: false, erreur: 'Total invalide' }, 400);
     const adresse = mode === 'livraison' ? txt(b.adresse, 200) : '';
-    if (!nom || !tel || !lignes.length || total <= 0) return json({ ok: false, erreur: 'Champs manquants' }, 400);
     if (mode === 'livraison' && !adresse) return json({ ok: false, erreur: 'Adresse requise' }, 400);
     const r = await env.DB.prepare(
       'INSERT INTO commandes (nom, tel, mode, adresse, paiement, note, lignes, total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     ).bind(nom, tel, mode, adresse, txt(b.paiement, 60), txt(b.note, 300), JSON.stringify(lignes), total).run();
-    return json({ ok: true, id: r.meta.last_row_id });
+    return json({ ok: true, id: r.meta.last_row_id, total });
   }
 
   // Client : enregistrer une réservation
@@ -325,4 +344,4 @@ async function adminApi(req, env, p, m) {
   }
 
   return json({ ok: false, erreur: 'Introuvable' }, 404);
-  }
+}
